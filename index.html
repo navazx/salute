@@ -176,6 +176,17 @@ h1 em{font-style:normal;color:var(--work)}
 .card .muted,.muted{color:var(--muted)}
 .card .go{justify-self:start;margin-top:4px}
 .install{border:2px solid var(--work)}
+.fab{position:fixed;right:max(16px,env(safe-area-inset-right,0px));bottom:calc(18px + env(safe-area-inset-bottom,0px));z-index:7;border:0;border-radius:99px;background:var(--work);color:var(--on-phase);font:700 20px/1 var(--display);letter-spacing:.05em;text-transform:uppercase;padding:16px 22px;box-shadow:0 6px 18px rgba(0,0,0,.25);cursor:pointer}
+.ann{display:grid;gap:14px}
+.ann label{display:grid;gap:6px;font-weight:600}
+.ann input[type=text],.ann input[type=date],.ann textarea{font:inherit;font-weight:400;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:10px;padding:10px 12px;width:100%;box-sizing:border-box}
+.ann textarea{min-height:96px;resize:vertical}
+.scala{display:grid;grid-template-columns:repeat(10,1fr);gap:4px}
+.scala button{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:10px 0;font-weight:700;cursor:pointer;min-width:0}
+.scala button[aria-pressed="true"]{background:var(--work);border-color:var(--work);color:var(--on-phase)}
+.note-list{list-style:none;margin:0;padding:0;display:grid}
+.note-list li{display:grid;gap:2px;padding:10px 0;border-bottom:1px solid var(--line)}
+.note-list small{color:var(--muted)}
 .install ol{margin:0;padding-left:20px;display:grid;gap:3px}
 .today{border-left:6px solid var(--nd)}
 .today.bene{border-left-color:var(--ok)} .today.attenzione{border-left-color:var(--warn)} .today.male{border-left-color:var(--ko)}
@@ -251,6 +262,11 @@ a.btn{text-decoration:none;display:inline-block}
     <h2>Ultimi mal di testa</h2>
     <ul class="mdt" id="mdtList"></ul>
   </article>
+  <article class="card" id="noteCard">
+    <h2>Le tue annotazioni</h2>
+    <p class="muted" id="noteVuote">Usa il tasto "+ Annota" per segnare un mal di testa o come stai: finiscono nel tuo archivio sul PC.</p>
+    <ul class="note-list" id="noteList"></ul>
+  </article>
   <p class="sync" id="saluteAgg"></p>
   <p class="sync">Valutazioni calcolate sul PC dai dati Garmin e dal tuo archivio. Non sostituiscono il parere del medico.</p>
 </section>
@@ -268,6 +284,33 @@ a.btn{text-decoration:none;display:inline-block}
   </div>
   <div id="dietBody" class="pane" style="padding:0"></div>
 </section>
+
+<button type="button" class="fab" id="annotaBtn" hidden>+ Annota</button>
+<div class="sheet" id="annotaSheet" hidden>
+  <div class="panel ann" role="dialog" aria-label="Annota">
+    <h3>Annota</h3>
+    <div class="seg" id="annTipo">
+      <button type="button" data-t="mal_di_testa">Mal di testa</button>
+      <button type="button" data-t="nota">Sintomo o altro</button>
+    </div>
+    <label>Quando<input type="date" id="annData"></label>
+    <div id="annMal" class="ann">
+      <div><p class="label" style="margin:0 0 6px">Intensità (1 = lieve, 10 = fortissimo)</p><div class="scala" id="annScala"></div></div>
+      <label>Possibili cause<input type="text" id="annCause" placeholder="Es. stress, dormito poco, caffè"></label>
+      <label>Quanto è durato / com'è finito<input type="text" id="annDurata" placeholder="Es. 2 ore, passato da solo"></label>
+      <label>Farmaci presi<input type="text" id="annFarmaci" placeholder="Lascia vuoto se niente"></label>
+    </div>
+    <div id="annNota" class="ann">
+      <label>Cosa senti o cosa è successo<textarea id="annTesto" placeholder="Es. ho la febbre a 38, mal di gola, prurito..."></textarea></label>
+      <div><p class="label" style="margin:0 0 6px">Quanto ti dà fastidio (facoltativo)</p><div class="scala" id="annScala2"></div></div>
+    </div>
+    <p class="sync" id="annStato" aria-live="polite"></p>
+    <div class="row">
+      <button type="button" class="btn" id="annChiudi">Annulla</button>
+      <button type="button" class="btn solid" id="annSalva">Salva</button>
+    </div>
+  </div>
+</div>
 
 <!-- ============ HOME ============ -->
 <section id="home" class="wrap home">
@@ -1029,6 +1072,7 @@ function applyTab(){
   $('#apptabs').hidden = !home;
   ['oggi','salute','dieta'].forEach(t => $('#t-' + t).hidden = !home || TAB !== t);
   homeEl.hidden = !home || TAB !== 'palestra';
+  $('#annotaBtn').hidden = !home || (TAB !== 'oggi' && TAB !== 'salute');
   document.querySelectorAll('#apptabs [data-tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === TAB)));
   if (home && TAB === 'oggi') renderOggi();
   if (home && TAB === 'palestra') renderHome();
@@ -1314,6 +1358,93 @@ async function seedPalestra(){
   if (S.screen === 'home') applyTab();
 }
 
+
+/* ---------- Annota: mal di testa e sintomi, salvati nel foglio (diario/<id>) e portati dal PC nell'archivio ---------- */
+const ANN_KEY = 'app-unica-diario';   // {pending: [...], recenti: [...]}
+let ANN = (() => { try { return Object.assign({pending: [], recenti: []}, JSON.parse(localStorage.getItem(ANN_KEY))); } catch(e){ return {pending: [], recenti: []}; } })();
+let annTipo = 'mal_di_testa', annInt = null, annInt2 = null;
+function annSave(){ try { localStorage.setItem(ANN_KEY, JSON.stringify(ANN)); } catch(e){} }
+function scala(el, val){ el.innerHTML = Array.from({length: 10}, (_, i) => `<button type="button" data-v="${i+1}" aria-pressed="${val === i+1}">${i+1}</button>`).join(''); }
+function annRender(){
+  document.querySelectorAll('#annTipo [data-t]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.t === annTipo)));
+  $('#annMal').hidden = annTipo !== 'mal_di_testa'; $('#annNota').hidden = annTipo !== 'nota';
+  scala($('#annScala'), annInt); scala($('#annScala2'), annInt2);
+}
+function apriAnnota(){
+  annTipo = 'mal_di_testa'; annInt = null; annInt2 = null;
+  $('#annData').value = todayIso(); $('#annData').max = todayIso();
+  ['#annCause','#annDurata','#annFarmaci','#annTesto'].forEach(s => $(s).value = '');
+  $('#annStato').textContent = '';
+  annRender(); $('#annotaSheet').hidden = false;
+}
+$('#annotaBtn').addEventListener('click', apriAnnota);
+$('#annChiudi').addEventListener('click', () => { $('#annotaSheet').hidden = true; });
+$('#annotaSheet').addEventListener('click', e => { if (e.target.id === 'annotaSheet') $('#annotaSheet').hidden = true; });
+$('#annTipo').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (b){ annTipo = b.dataset.t; annRender(); } });
+$('#annScala').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b){ annInt = +b.dataset.v; annRender(); } });
+$('#annScala2').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b){ annInt2 = annInt2 === +b.dataset.v ? null : +b.dataset.v; annRender(); } });
+$('#annSalva').addEventListener('click', async () => {
+  const data = $('#annData').value || todayIso(), ts = Date.now();
+  let r;
+  if (annTipo === 'mal_di_testa'){
+    if (!annInt){ $('#annStato').textContent = 'Scegli quanto era forte, da 1 a 10.'; return; }
+    r = {tipo: 'mal_di_testa', intensita: annInt, cause: $('#annCause').value.trim(), durata: $('#annDurata').value.trim(), farmaci: $('#annFarmaci').value.trim()};
+  } else {
+    const t = $('#annTesto').value.trim();
+    if (!t){ $('#annStato').textContent = 'Scrivi cosa senti o cosa è successo.'; return; }
+    r = {tipo: 'nota', testo: t, intensita: annInt2};
+  }
+  r = Object.assign({id: data + '_' + ts, ts, data}, r);
+  ANN.pending.push(r); ANN.recenti.unshift(r); ANN.recenti = ANN.recenti.slice(0, 30); annSave();
+  $('#annotaSheet').hidden = true;
+  renderNote();
+  const res = await annFlush();
+  toastNota(res === 'ok' ? 'Salvato. Arriva nel tuo archivio sul PC alla prossima sincronizzazione.' : 'Salvato sul telefono: lo invio appena c\'è rete.');
+});
+let annFlushing = null;
+function annFlush(){
+  if (annFlushing) return annFlushing;
+  annFlushing = (async () => {
+    if (!ANN.pending.length) return 'ok';
+    const db = await cloud();
+    if (!db) return 'off';
+    while (ANN.pending.length){
+      const r = ANN.pending[0];
+      try { await db.doc('diario/' + r.id).set(r); } catch(e){ return 'err'; }
+      ANN.pending.shift(); annSave();
+    }
+    return 'ok';
+  })().finally(() => { annFlushing = null; renderNote(); });
+  return annFlushing;
+}
+function descrNota(r){
+  if (r.tipo === 'mal_di_testa') return `Mal di testa · ${r.intensita}/10` + (r.cause ? ` · ${r.cause}` : '');
+  return r.testo + (r.intensita ? ` · ${r.intensita}/10` : '');
+}
+function renderNote(){
+  const inAttesa = new Set(ANN.pending.map(r => r.id));
+  const l = ANN.recenti.slice(0, 10);
+  $('#noteVuote').hidden = l.length > 0;
+  $('#noteList').innerHTML = l.map(r => `<li><span>${esc(descrNota(r))}</span><small>${esc(dataIt(r.data, {weekday:'short', day:'numeric', month:'short'}))}${inAttesa.has(r.id) ? ' · da inviare' : ''}</small></li>`).join('');
+}
+async function caricaNote(){
+  const db = await cloud();
+  if (!db) return;
+  try {
+    const docs = (await db.lista('diario')).map(x => x.data).filter(r => r && r.id);
+    const visti = new Set(ANN.recenti.map(r => r.id));
+    docs.forEach(r => { if (!visti.has(r.id)) ANN.recenti.push(r); });
+    ANN.recenti.sort((a, b) => (b.ts || 0) - (a.ts || 0)); ANN.recenti = ANN.recenti.slice(0, 30); annSave();
+  } catch(e){}
+  renderNote();
+}
+function toastNota(t){
+  let el = document.getElementById('annToast');
+  if (!el){ el = document.createElement('p'); el.id = 'annToast'; el.className = 'card'; el.setAttribute('role', 'status'); el.style.cssText = 'position:fixed;left:16px;right:16px;bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:8;max-width:520px;margin:0 auto'; document.body.appendChild(el); }
+  el.textContent = t; el.hidden = false; clearTimeout(el._t); el._t = setTimeout(() => { el.hidden = true; }, 4500);
+}
+renderNote();
+
 /* ---------- Installazione sul telefono ---------- */
 function installata(){ return matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; }
 function mostraInstalla(){
@@ -1341,6 +1472,8 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.se
 caricaSalute();
 caricaSpesa();
 seedPalestra();
+caricaNote();
+annFlush();
 flush();
 </script>
 

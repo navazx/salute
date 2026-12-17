@@ -1,5 +1,5 @@
 // Tiene l'app disponibile anche senza rete. I dati non passano da qui: li gestisce cloud.js.
-const VERSIONE = "salute-v3";
+const VERSIONE = "salute-v4";
 const BASE = ["./", "index.html", "cloud.js", "figure.js", "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-maskable.png", "apple-touch-icon.png"];
 
 self.addEventListener("install", e => {
