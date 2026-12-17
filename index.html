@@ -4,6 +4,7 @@
 <meta name="theme-color" content="#111615" media="(prefers-color-scheme: dark)">
 <meta name="description" content="Salute, palestra di casa e dieta in un'unica app.">
 <link rel="manifest" href="manifest.webmanifest">
+<script>window.__bip=null;addEventListener("beforeinstallprompt",function(e){e.preventDefault();window.__bip=e;dispatchEvent(new Event("bip"));});</script>
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -174,6 +175,8 @@ h1 em{font-style:normal;color:var(--work)}
 .card p{margin:0}
 .card .muted,.muted{color:var(--muted)}
 .card .go{justify-self:start;margin-top:4px}
+.install{border:2px solid var(--work)}
+.install ol{margin:0;padding-left:20px;display:grid;gap:3px}
 .today{border-left:6px solid var(--nd)}
 .today.bene{border-left-color:var(--ok)} .today.attenzione{border-left-color:var(--warn)} .today.male{border-left-color:var(--ko)}
 .today h2{font-size:34px}
@@ -229,6 +232,7 @@ a.btn{text-decoration:none;display:inline-block}
     <div class="eyebrow" id="oggiData"></div>
     <h1>Oggi</h1>
   </header>
+  <article class="card install" id="installa" hidden></article>
   <article class="card today" id="oggiSalute"><p class="muted">Carico i dati della salute…</p></article>
   <article class="card" id="oggiPalestra"></article>
   <article class="card" id="oggiDieta"></article>
@@ -1307,6 +1311,30 @@ async function seedPalestra(){
   DB.seeded = true; saveDB();
   if (S.screen === 'home') applyTab();
 }
+
+/* ---------- Installazione sul telefono ---------- */
+function installata(){ return matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; }
+function mostraInstalla(){
+  const c = $('#installa');
+  if (installata()){ c.hidden = true; return; }
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  c.hidden = false;
+  c.innerHTML = window.__bip
+    ? `<h2>Installa l'app</h2><p>Mettila nella schermata Home: si apre a tutto schermo, come un'app vera, e funziona anche senza rete.</p><button type="button" class="btn solid go" id="installaBtn">Installa</button>`
+    : ios
+      ? `<h2>Installa l'app</h2><ol><li>Aprila in <b>Safari</b>.</li><li>Tocca <b>Condividi</b> (il quadrato con la freccia).</li><li>Scegli <b>Aggiungi alla schermata Home</b>.</li></ol>`
+      : `<h2>Installa l'app</h2><ol><li>Aprila in <b>Chrome</b>.</li><li>Tocca il menu <b>⋮</b> in alto a destra.</li><li>Scegli <b>Installa app</b> (o <b>Aggiungi a schermata Home</b> → <b>Installa</b>).</li></ol>`;
+}
+document.addEventListener('click', async e => {
+  if (!e.target.closest('#installaBtn') || !window.__bip) return;
+  const ev = window.__bip; window.__bip = null;
+  ev.prompt();
+  try { await ev.userChoice; } catch(_){}
+  mostraInstalla();
+});
+addEventListener('bip', mostraInstalla);
+addEventListener('appinstalled', () => { window.__bip = null; $('#installa').hidden = true; });
+mostraInstalla();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 caricaSalute();
 caricaSpesa();
